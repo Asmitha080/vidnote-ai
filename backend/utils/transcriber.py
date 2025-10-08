@@ -1,26 +1,51 @@
-from youtube_transcript_api import YouTubeTranscriptApi, TranscriptsDisabled
+# utils/transcriber.py
+from youtube_transcript_api import YouTubeTranscriptApi, TranscriptsDisabled, NoTranscriptFound
 import re
 
 def extract_video_id(url: str) -> str:
     """
-    Extract the video ID from a YouTube URL.
+    Extract YouTube video ID from a URL.
     """
-    match = re.search(r"(?:v=|v\/|embed\/|youtu\.be\/|\/v=)([0-9A-Za-z_-]{11})", url)
+    pattern = r"(?:v=|youtu\.be/)([A-Za-z0-9_-]{11})"
+    match = re.search(pattern, url)
     if not match:
-        raise ValueError("Invalid YouTube URL format")
+        raise ValueError("Invalid YouTube URL")
     return match.group(1)
 
 def transcribe_audio(url: str) -> str:
     """
-    Get the transcript text from a YouTube video using YouTubeTranscriptApi.
+    Fetch the transcript of a YouTube video using youtube-transcript-api v1.2.2.
+    Returns full transcript as a single string.
+    Raises RuntimeError if transcript is unavailable.
     """
     video_id = extract_video_id(url)
 
     try:
-        transcript_list = YouTubeTranscriptApi.get_transcript(video_id, languages=["en", "hi"])
-        full_text = " ".join([entry["text"] for entry in transcript_list])
-        return full_text
+        # Create an instance of YouTubeTranscriptApi
+        api = YouTubeTranscriptApi()
+
+        # Get the list of available transcripts
+        transcript_list = api.list(video_id)
+
+        # Prefer manually created English transcript, fallback to auto-generated
+        try:
+            transcript = transcript_list.find_manually_created_transcript(['en'])
+        except NoTranscriptFound:
+            transcript = transcript_list.find_generated_transcript(['en'])
+
+        # Fetch transcript data
+        transcript_data = transcript.fetch()
+
+        # Combine transcript texts into a single string
+        transcript_text = " ".join([t.text for t in transcript_data])
+
+        if not transcript_text.strip():
+            raise RuntimeError("Transcript is empty")
+        return transcript_text
+
     except TranscriptsDisabled:
-        raise RuntimeError("Transcript is disabled for this video.")
+        raise RuntimeError("Transcript is disabled for this video")
+    except NoTranscriptFound:
+        raise RuntimeError("No transcript found for this video")
     except Exception as e:
-        raise RuntimeError(f"[ERROR] Failed to fetch transcript: {e}")
+        raise RuntimeError(f"Failed to fetch transcript: {e}")
